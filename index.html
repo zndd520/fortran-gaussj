@@ -1,1 +1,367 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fortran gaussj 4x4 反矩陣與驗算</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #4ade80;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .wrap { max-width: 1040px; margin: 0 auto; padding: 24px; }
+    h1 { margin: 0 0 8px; font-size: 1.65rem; }
+    .sub { color: var(--muted); margin: 0 0 20px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .matrix-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(72px, 1fr));
+      gap: 8px;
+      max-width: 420px;
+      margin-bottom: 12px;
+    }
+    input[type="number"] {
+      width: 100%;
+      padding: 8px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      color: var(--text);
+      text-align: right;
+    }
+    .btns { display: flex; flex-wrap: wrap; gap: 10px; }
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      padding: 9px 14px;
+      font-weight: 700;
+      background: var(--accent);
+      color: #0f172a;
+    }
+    button.secondary { background: #334155; color: var(--text); }
+    pre {
+      margin: 0;
+      padding: 14px;
+      border-radius: 10px;
+      background: #0b1220;
+      border: 1px solid var(--border);
+      overflow-x: auto;
+      font-size: 0.88rem;
+      white-space: pre-wrap;
+    }
+    .ok { color: var(--ok); font-weight: 700; }
+    .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Fortran gaussj 4×4 反矩陣求解與驗算</h1>
+    <p class="sub">使用全選主元高斯-喬登消去法（<code>gaussj</code>）計算 A⁻¹，並驗算 A × A⁻¹ = I。</p>
 
+    <div class="card">
+      <h2 style="margin:0 0 10px;font-size:1.1rem;">輸入 4×4 矩陣 A</h2>
+      <div class="matrix-grid" id="matInputs"></div>
+      <div class="btns">
+        <button id="calcBtn">計算反矩陣並驗算</button>
+        <button id="resetBtn" class="secondary">恢復預設題目</button>
+        <button id="copyFortranBtn" class="secondary">複製 Fortran 90 程式</button>
+      </div>
+    </div>
+
+    <div class="two-col">
+      <div class="card">
+        <h2 style="margin:0 0 10px;font-size:1.1rem;">反矩陣 A⁻¹</h2>
+        <pre id="invOut"></pre>
+      </div>
+      <div class="card">
+        <h2 style="margin:0 0 10px;font-size:1.1rem;">驗算結果 A × A⁻¹</h2>
+        <pre id="checkOut"></pre>
+        <p id="errSummary" style="margin:10px 0 0;"></p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin:0 0 10px;font-size:1.1rem;">消去過程與模擬終端機輸出</h2>
+      <pre id="logOut"></pre>
+    </div>
+
+    <div class="card">
+      <h2 style="margin:0 0 10px;font-size:1.1rem;">完整 Fortran 90 程式碼（gaussj）</h2>
+      <pre id="fortranCode">program test_gaussj
+  implicit none
+  integer, parameter :: n = 4
+  real(8) :: a_orig(n, n), a_inv(n, n), check(n, n), b_dummy(n, 1)
+  real(8) :: max_err, expected
+  integer :: i, j
+
+  a_orig = reshape([ &amp;
+    2.0d0, 4.0d0, 8.0d0, 6.0d0, &amp;
+    1.0d0, 3.0d0, 7.0d0, 7.0d0, &amp;
+    1.0d0, 3.0d0, 9.0d0, 9.0d0, &amp;
+    0.0d0, 1.0d0, 5.0d0, 8.0d0  &amp;
+  ], [n, n])
+
+  a_inv = a_orig
+  b_dummy = 0.0d0
+  call gaussj(a_inv, n, n, b_dummy, 0, 1)
+
+  check = matmul(a_orig, a_inv)
+  max_err = 0.0d0
+  do i = 1, n
+    do j = 1, n
+      if (i == j) then
+        expected = 1.0d0
+      else
+        expected = 0.0d0
+      end if
+      max_err = max(max_err, abs(check(i, j) - expected))
+    end do
+  end do
+
+  print *, '=== 原始矩陣 A ==='
+  call print_matrix(a_orig, n)
+  print *, '=== 反矩陣 A^(-1) ==='
+  call print_matrix(a_inv, n)
+  print *, '=== 驗算 A * A^(-1) ==='
+  call print_matrix(check, n)
+  print '(A, ES12.4)', '最大絕對誤差 = ', max_err
+contains
+  subroutine print_matrix(mat, dim_n)
+    integer, intent(in) :: dim_n
+    real(8), intent(in) :: mat(dim_n, dim_n)
+    integer :: r
+    do r = 1, dim_n
+      print '(4F10.4)', mat(r, :)
+    end do
+  end subroutine print_matrix
+end program test_gaussj
+
+subroutine gaussj(a, n, np, b, m, mp)
+  implicit none
+  integer, intent(in) :: n, np, m, mp
+  real(8), intent(inout) :: a(np, np), b(np, mp)
+  integer, parameter :: nmax = 50
+  integer :: i, icol, irow, j, k, l, ll
+  integer :: indxc(nmax), indxr(nmax), ipiv(nmax)
+  real(8) :: big, dum, pivinv
+
+  ipiv(1:n) = 0
+  do i = 1, n
+    big = 0.0d0
+    do j = 1, n
+      if (ipiv(j) /= 1) then
+        do k = 1, n
+          if (ipiv(k) == 0) then
+            if (abs(a(j, k)) &gt;= big) then
+              big = abs(a(j, k))
+              irow = j
+              icol = k
+            end if
+          else if (ipiv(k) &gt; 1) then
+            stop 'gaussj error: singular matrix'
+          end if
+        end do
+      end if
+    end do
+    ipiv(icol) = ipiv(icol) + 1
+    if (irow /= icol) then
+      do l = 1, n
+        dum = a(irow, l); a(irow, l) = a(icol, l); a(icol, l) = dum
+      end do
+      do l = 1, m
+        dum = b(irow, l); b(irow, l) = b(icol, l); b(icol, l) = dum
+      end do
+    end if
+    indxr(i) = irow
+    indxc(i) = icol
+    if (abs(a(icol, icol)) &lt; 1.0d-14) stop 'gaussj error: singular matrix'
+    pivinv = 1.0d0 / a(icol, icol)
+    a(icol, icol) = 1.0d0
+    do l = 1, n
+      a(icol, l) = a(icol, l) * pivinv
+    end do
+    do l = 1, m
+      b(icol, l) = b(icol, l) * pivinv
+    end do
+    do ll = 1, n
+      if (ll /= icol) then
+        dum = a(ll, icol)
+        a(ll, icol) = 0.0d0
+        do l = 1, n
+          a(ll, l) = a(ll, l) - a(icol, l) * dum
+        end do
+        do l = 1, m
+          b(ll, l) = b(ll, l) - b(icol, l) * dum
+        end do
+      end if
+    end do
+  end do
+  do l = n, 1, -1
+    if (indxr(l) /= indxc(l)) then
+      do k = 1, n
+        dum = a(k, indxr(l)); a(k, indxr(l)) = a(k, indxc(l)); a(k, indxc(l)) = dum
+      end do
+    end if
+  end do
+end subroutine gaussj</pre>
+    </div>
+  </div>
+
+  <script>
+    const DEFAULT_A = [
+      [2, 1, 1, 0],
+      [4, 3, 3, 1],
+      [8, 7, 9, 5],
+      [6, 7, 9, 8]
+    ];
+
+    const gridEl = document.getElementById("matInputs");
+    function buildInputs(mat) {
+      gridEl.innerHTML = "";
+      for (let r = 0; r < 4; r++) {
+        for (let c = 0; c < 4; c++) {
+          const inp = document.createElement("input");
+          inp.type = "number";
+          inp.step = "any";
+          inp.value = mat[r][c];
+          inp.dataset.r = r;
+          inp.dataset.c = c;
+          gridEl.appendChild(inp);
+        }
+      }
+    }
+
+    function readMatrix() {
+      const mat = Array.from({ length: 4 }, () => Array(4).fill(0));
+      gridEl.querySelectorAll("input").forEach(inp => {
+        mat[Number(inp.dataset.r)][Number(inp.dataset.c)] = Number(inp.value) || 0;
+      });
+      return mat;
+    }
+
+    function gaussjJS(orig) {
+      const n = 4;
+      const a = orig.map(row => row.slice());
+      const ipiv = Array(n).fill(0);
+      const indxr = Array(n).fill(0);
+      const indxc = Array(n).fill(0);
+      const logs = [];
+
+      for (let i = 0; i < n; i++) {
+        let big = 0, irow = -1, icol = -1;
+        for (let j = 0; j < n; j++) {
+          if (ipiv[j] !== 1) {
+            for (let k = 0; k < n; k++) {
+              if (ipiv[k] === 0 && Math.abs(a[j][k]) >= big) {
+                big = Math.abs(a[j][k]);
+                irow = j;
+                icol = k;
+              }
+            }
+          }
+        }
+        if (irow === -1 || icol === -1 || Math.abs(a[irow][icol]) < 1e-14) {
+          throw new Error("矩陣為奇異矩陣（不可逆）");
+        }
+        ipiv[icol]++;
+        if (irow !== icol) {
+          [a[irow], a[icol]] = [a[icol], a[irow]];
+        }
+        indxr[i] = irow;
+        indxc[i] = icol;
+
+        const pivinv = 1 / a[icol][icol];
+        a[icol][icol] = 1;
+        for (let l = 0; l < n; l++) a[icol][l] *= pivinv;
+
+        for (let ll = 0; ll < n; ll++) {
+          if (ll !== icol) {
+            const dum = a[ll][icol];
+            a[ll][icol] = 0;
+            for (let l = 0; l < n; l++) a[ll][l] -= a[icol][l] * dum;
+          }
+        }
+        logs.push(`步驟 ${i + 1}: 主元位置 (${irow + 1}, ${icol + 1}) -> 欄索引 ${icol + 1}，主元倒數 = ${pivinv.toFixed(6)}`);
+      }
+
+      for (let l = n - 1; l >= 0; l--) {
+        if (indxr[l] !== indxc[l]) {
+          for (let k = 0; k < n; k++) {
+            const tmp = a[k][indxr[l]];
+            a[k][indxr[l]] = a[k][indxc[l]];
+            a[k][indxc[l]] = tmp;
+          }
+        }
+      }
+      return { inv: a, logs };
+    }
+
+    function fmtMat(mat) {
+      return mat.map(row => row.map(v => v.toFixed(4).padStart(10, " ")).join("")).join("\n");
+    }
+
+    function calculate() {
+      const A = readMatrix();
+      try {
+        const { inv, logs } = gaussjJS(A);
+        const check = Array.from({ length: 4 }, (_, i) =>
+          Array.from({ length: 4 }, (_, j) =>
+            A[i].reduce((sum, _, k) => sum + A[i][k] * inv[k][j], 0)
+          )
+        );
+        let maxErr = 0;
+        for (let i = 0; i < 4; i++) {
+          for (let j = 0; j < 4; j++) {
+            const target = i === j ? 1 : 0;
+            maxErr = Math.max(maxErr, Math.abs(check[i][j] - target));
+          }
+        }
+        document.getElementById("invOut").textContent = fmtMat(inv);
+        document.getElementById("checkOut").textContent = fmtMat(check);
+        document.getElementById("errSummary").innerHTML =
+          `最大絕對誤差 max|A·A⁻¹ - I| = <code>${maxErr.toExponential(3)}</code> · <span class="ok">${maxErr < 1e-9 ? "驗算通過" : "誤差偏大"}</span>`;
+        document.getElementById("logOut").textContent = logs.join("\n");
+      } catch (err) {
+        document.getElementById("invOut").textContent = err.message;
+        document.getElementById("checkOut").textContent = "-";
+        document.getElementById("errSummary").textContent = "";
+        document.getElementById("logOut").textContent = err.message;
+      }
+    }
+
+    document.getElementById("calcBtn").addEventListener("click", calculate);
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      buildInputs(DEFAULT_A);
+      calculate();
+    });
+    document.getElementById("copyFortranBtn").addEventListener("click", () => {
+      const code = document.getElementById("fortranCode").textContent;
+      navigator.clipboard?.writeText(code);
+      alert("已複製 Fortran 90 程式碼");
+    });
+
+    buildInputs(DEFAULT_A);
+    calculate();
+  </script>
+</body>
+</html>
