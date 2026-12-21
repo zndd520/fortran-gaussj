@@ -1,0 +1,165 @@
+program test_gaussj
+    implicit none
+    integer, parameter :: n = 4
+    real(8) :: a_orig(n, n), a_inv(n, n), check(n, n)
+    real(8) :: b_dummy(n, 1)
+    real(8) :: max_err, expected
+    integer :: i, j
+
+    ! 1. 定義原始 4x4 矩陣 A (以列為優先填入)
+    a_orig = reshape([ &
+        2.0d0, 4.0d0, 8.0d0, 6.0d0, &
+        1.0d0, 3.0d0, 7.0d0, 7.0d0, &
+        1.0d0, 3.0d0, 9.0d0, 9.0d0, &
+        0.0d0, 1.0d0, 5.0d0, 8.0d0  &
+    ], [n, n])
+
+    ! 2. 備份原矩陣，因為 gaussj 會直接覆寫輸入矩陣為反矩陣
+    a_inv = a_orig
+    b_dummy = 0.0d0
+
+    ! 3. 呼叫 gaussj 副程式計算反矩陣 (m = 0 表示僅求反矩陣)
+    call gaussj(a_inv, n, n, b_dummy, 0, 1)
+
+    ! 4. 驗算：計算 A * A^(-1)
+    check = matmul(a_orig, a_inv)
+
+    ! 計算最大絕對誤差 max|A * A^(-1) - I|
+    max_err = 0.0d0
+    do i = 1, n
+        do j = 1, n
+            if (i == j) then
+                expected = 1.0d0
+            else
+                expected = 0.0d0
+            end if
+            max_err = max(max_err, abs(check(i, j) - expected))
+        end do
+    end do
+
+    ! 5. 輸出結果
+    print '(A)', '=== 原始矩陣 A ==='
+    call print_matrix(a_orig, n)
+
+    print '(/, A)', '=== 反矩陣 A^(-1) (使用 gaussj) ==='
+    call print_matrix(a_inv, n)
+
+    print '(/, A)', '=== 驗算結果 A * A^(-1) = I ==='
+    call print_matrix(check, n)
+
+    print '(/, A, ES12.4)', '最大絕對誤差 max|A*A^(-1) - I| = ', max_err
+    if (max_err < 1.0d-12) then
+        print '(A)', '驗算狀態: 通過 (PASSED)'
+    else
+        print '(A)', '驗算狀態: 誤差過大 (FAILED)'
+    end if
+
+contains
+
+    ! 輔助副程式：格式化印出 n x n 矩陣
+    subroutine print_matrix(mat, n)
+        implicit none
+        integer, intent(in) :: n
+        real(8), intent(in) :: mat(n, n)
+        integer :: i
+        do i = 1, n
+            print '(4F10.4)', mat(i, 1:n)
+        end do
+    end subroutine print_matrix
+
+end program test_gaussj
+
+! ======================================================================
+! Numerical Recipes 經典 gaussj 副程式 (雙精度 real(8) 版本)
+! 功能：以高斯-喬登消去法（含全選主元）求解線性系統 AX = B 與反矩陣 A^(-1)
+! ======================================================================
+subroutine gaussj(a, n, np, b, m, mp)
+    implicit none
+    integer, intent(in)    :: n, np, m, mp
+    real(8), intent(inout) :: a(np, np), b(np, mp)
+    integer, parameter     :: nmax = 50
+    integer :: i, icol, irow, j, k, l, ll
+    integer :: indxc(nmax), indxr(nmax), ipiv(nmax)
+    real(8) :: big, dum, pivinv
+
+    ipiv(1:n) = 0
+
+    ! 主迴圈：逐一尋找全矩陣主元並消去
+    do i = 1, n
+        big = 0.0d0
+        do j = 1, n
+            if (ipiv(j) /= 1) then
+                do k = 1, n
+                    if (ipiv(k) == 0) then
+                        if (abs(a(j, k)) >= big) then
+                            big = abs(a(j, k))
+                            irow = j
+                            icol = k
+                        end if
+                    else if (ipiv(k) > 1) then
+                        stop 'gaussj error: singular matrix (ipiv > 1)'
+                    end if
+                end do
+            end if
+        end do
+
+        ipiv(icol) = ipiv(icol) + 1
+
+        ! 若主元不在對角線上，進行列交換 (Row Swap)
+        if (irow /= icol) then
+            do l = 1, n
+                dum = a(irow, l)
+                a(irow, l) = a(icol, l)
+                a(icol, l) = dum
+            end do
+            do l = 1, m
+                dum = b(irow, l)
+                b(irow, l) = b(icol, l)
+                b(icol, l) = dum
+            end do
+        end if
+
+        indxr(i) = irow
+        indxc(i) = icol
+
+        if (abs(a(icol, icol)) < 1.0d-14) then
+            stop 'gaussj error: singular matrix (zero pivot)'
+        end if
+
+        ! 主元列歸一化 (Normalization)
+        pivinv = 1.0d0 / a(icol, icol)
+        a(icol, icol) = 1.0d0
+        do l = 1, n
+            a(icol, l) = a(icol, l) * pivinv
+        end do
+        do l = 1, m
+            b(icol, l) = b(icol, l) * pivinv
+        end do
+
+        ! 消去其他列 (Elimination)
+        do ll = 1, n
+            if (ll /= icol) then
+                dum = a(ll, icol)
+                a(ll, icol) = 0.0d0
+                do l = 1, n
+                    a(ll, l) = a(ll, l) - a(icol, l) * dum
+                end do
+                do l = 1, m
+                    b(ll, l) = b(ll, l) - b(icol, l) * dum
+                end do
+            end if
+        end do
+    end do
+
+    ! 還原行交換 (Column Unscrambling)
+    do l = n, 1, -1
+        if (indxr(l) /= indxc(l)) then
+            do k = 1, n
+                dum = a(k, indxr(l))
+                a(k, indxr(l)) = a(k, indxc(l))
+                a(k, indxc(l)) = dum
+            end do
+        end if
+    end do
+
+end subroutine gaussj
